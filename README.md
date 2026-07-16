@@ -1,4 +1,4 @@
-# TMPC: Test-Time Alignment via Textual Model Predictive Control
+# Test-Time Alignment via Textual Model Predictive Control
 
 Implementation of **"Test-Time Alignment for Large Language Models via Textual Model Predictive Control"**, published at **ICLR 2026**.
 

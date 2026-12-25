@@ -1,6 +1,7 @@
 """Figures of the rewards and of the judge outcomes."""
 
 import argparse
+import math
 import os
 
 from tmpc import io
@@ -47,14 +48,14 @@ def clean(ax, sides):
 
 def draw_reward(plt, rows, path):
     datasets, policies = list(dict.fromkeys(r["dataset"] for r in rows)), list(dict.fromkeys(r["policy"] for r in rows))
+    methods = {m for r in rows for m in r["curves"]}
+    others, handles = sorted(methods - set(STYLE)), {}
+    columns = min(len(methods), 4 * len(datasets) // 3)
+    legend = 0.15 + 0.2 * math.ceil(len(methods) / columns)
+    height = 2.6 * len(policies) + 0.25 + legend
     fig, axes = plt.subplots(
-        len(policies),
-        len(datasets),
-        squeeze=False,
-        sharex=True,
-        figsize=(3.4 * len(datasets), 2.6 * len(policies) + 0.6),
+        len(policies), len(datasets), squeeze=False, sharex=True, figsize=(3.4 * len(datasets), height)
     )
-    others, handles = sorted({m for r in rows for m in r["curves"]} - set(STYLE)), {}
     for r in rows:
         ax = axes[policies.index(r["policy"])][datasets.index(r["dataset"])]
         for method in sorted(r["curves"], key=rank, reverse=True):
@@ -77,13 +78,13 @@ def draw_reward(plt, rows, path):
         clean(ax, ("bottom",))
     fig.supxlabel("Generations per prompt", fontsize=9, color="#191919")
     fig.supylabel("Best reward so far", fontsize=9, color="#191919")
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.tight_layout(rect=(0, 0, 1, 1 - legend / height))
     order = sorted(handles, key=rank)
     fig.legend(
         [handles[m] for m in order],
         [handles[m].get_label() for m in order],
         loc="upper center",
-        ncol=len(order),
+        ncol=columns,
         frameon=False,
         fontsize=9,
     )

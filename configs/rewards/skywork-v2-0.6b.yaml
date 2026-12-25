@@ -1,0 +1,5 @@
+type: reward_model
+model: Skywork/Skywork-Reward-V2-Qwen3-0.6B
+dtype: bfloat16
+max_length: 8192
+batch_tokens: 16384

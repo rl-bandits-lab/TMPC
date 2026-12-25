@@ -1,0 +1,9 @@
+type: llm_judge
+model: meta-llama/Llama-3.3-70B-Instruct-Turbo
+base_url: https://api.deepinfra.com/v1/openai
+api_key_env: DEEPINFRA_API_KEY
+temperature: 0.0
+max_tokens: 1024
+workers: 64
+timeout: 120
+retries: 5

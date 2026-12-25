@@ -1,0 +1,6 @@
+type: helpsteer3
+domains: [general, stem]
+language: english
+max_context_chars: 12000
+dev_size: 300
+seed: 0

@@ -1,0 +1,4 @@
+type: alpacaeval
+repo: tatsu-lab/alpaca_eval
+instructions: alpaca_eval.json
+references: alpaca_eval_gpt4_baseline.json

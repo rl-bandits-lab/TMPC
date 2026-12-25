@@ -1,0 +1,12 @@
+type: tmpc
+schedule: [8, 4, 4, 4, 4]
+guidelines_per_response: 3
+pairs: 2
+ridge: 1.0
+dedup: 0.85
+embedder:
+  model: Qwen/Qwen3-Embedding-0.6B
+  max_length: 256
+  batch: 128
+proposal_max_tokens: 1024
+seed: 0

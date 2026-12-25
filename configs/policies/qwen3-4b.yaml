@@ -1,0 +1,7 @@
+type: vllm
+model: Qwen/Qwen3-4B
+dtype: bfloat16
+max_model_len: 32768
+seed: 0
+template_kwargs:
+  enable_thinking: false

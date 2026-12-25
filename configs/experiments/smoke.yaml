@@ -1,0 +1,23 @@
+split: dev
+datasets: [helpsteer3]
+policies: [qwen3-4b]
+rewards: [skywork-v2-0.6b]
+methods: [bon, tmpc, tmpc_segment]
+limit: 4
+init: bon
+generation:
+  system: You are a helpful assistant.
+  max_tokens: 4096
+  temperature: 0.7
+  top_p: 0.95
+runtime:
+  gpu: 0
+  gpu_memory_utilization: 0.75
+judge:
+  evaluator: llama-3.3-70b
+  method: tmpc
+  against: bon
+  datasets: [helpsteer3]
+  budget: 24
+  sample: 4
+  seed: 0

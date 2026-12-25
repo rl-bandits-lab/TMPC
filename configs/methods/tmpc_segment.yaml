@@ -1,0 +1,5 @@
+type: tmpc_segment
+schedule: [8, 4, 4, 4, 4]
+buffer_size: 3
+segmenter: en_core_web_sm
+seed: 0

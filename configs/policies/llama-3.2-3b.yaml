@@ -1,0 +1,5 @@
+type: vllm
+model: meta-llama/Llama-3.2-3B-Instruct
+dtype: bfloat16
+max_model_len: 32768
+seed: 0

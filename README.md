@@ -1,269 +1,152 @@
-# Test-Time Alignment via Textual Model Predictive Control
+# TMPC: Test-Time Alignment via Textual Model Predictive Control
 
-Implementation of **"Test-Time Alignment for Large Language Models via Textual Model Predictive Control"**, published at **ICLR 2026**.
+[[Paper (ICLR 2026)]](https://openreview.net/forum?id=DsS3xRPSs5) [[arXiv]](https://arxiv.org/abs/2502.20795) [[Project page]](https://rl-bandits-lab.github.io/TMPC/)
 
-[[Paper]](https://openreview.net/forum?id=DsS3xRPSs5)
+TMPC aligns a frozen LLM to a reward model at test time, without any training. It finds subgoals in the responses
+generated so far (*hindsight subgoal identification*) and conditions new, full responses on them (*subgoal-conditioned
+re-generation*).
 
-TMPC is a lightweight, training-free framework for aligning LLMs at inference time. It adapts Model Predictive Control to text generation through two core principles:
-1. **Hindsight Subgoal Identification** — analyzing high-reward intermediate outputs across multiple generation rollouts.
-2. **Subgoal-Conditioned Re-Generation** — using identified subgoals to guide subsequent planning iterations.
----
+> **v2 covers preference alignment.** The translation and HH-RLHF code of the paper is in
+> [v1.0](https://github.com/rl-bandits-lab/TMPC/tree/v1.0).
+
+![Best reward so far against the number of generations](assets/main-reward.png)
+
+## What's new in v2
+
+- **Guidelines as subgoals.** Subgoals are short guidelines instead of text segments.
+- **A new buffer update.** The buffer ranks subgoals by their estimated effect on the reward, without a reward threshold or
+  a fixed capacity.
+- **More datasets and models.** HelpSteer3, UltraFeedback and AlpacaEval, with Qwen3-4B and Llama-3.2-3B-Instruct.
+- **A widely used public reward model.** Skywork-Reward-V2 replaces the reward model we trained for v1.
+
+*Why these changes?* v1 depends on fixed rules: personas and a reward threshold, which have to be set again for every
+dataset and reward model, and a buffer capacity. Without the personas and the threshold, keeping the three highest-reward
+responses instead, segment subgoals did not improve consistently over Best-of-N (−0.41 to +0.13 reward). A preference
+reward model also scores the whole response, so a segment has no score of its own. v2 removes these rules: guidelines work
+without personas, and the buffer estimates from the rewards which of them help.
+
+## Method
+
+TMPC plans with a buffer of subgoals. v2 keeps this loop and the two principles of the paper; the subgoals are guidelines,
+and the buffer ranks them by their effect on the reward.
+
+1. **Rollout.** Sample 8 responses and score them.
+2. **Hindsight subgoal identification.** The LLM contrasts a higher- and a lower-reward response and writes guidelines on
+   what makes the better one better. New guidelines enter the buffer.
+3. **Subgoal-conditioned re-generation.** Generate 4 new full responses, each conditioned on 3 guidelines from the buffer.
+4. **Buffer update.** Re-estimate the value of every guideline from the rewards of the responses conditioned on it.
+5. Repeat steps 2 to 4 for 4 rounds and return the highest-reward response of all 24.
+
+*How does the buffer rank guidelines?* In the paper, a subgoal enters the buffer if its own reward passes a threshold, and
+better ones replace it when the buffer is full. A guideline has no reward of its own, and the LLM may not follow it as
+intended, so v2 judges it by its outcome. A ridge regression estimates its effect on the reward, and Thompson sampling
+favors guidelines with high estimates while still trying uncertain ones. This replaces the threshold and the capacity.
+
+The reward model only sees the original prompt and the response, never the guidelines.
 
 ## Installation
 
-### 1. Create a Conda Environment
+Tested with Python 3.11 on one 24 GB GPU.
 
 ```bash
-conda create -n TMPC python=3.10 -y
-conda activate TMPC
+git clone https://github.com/rl-bandits-lab/TMPC.git && cd TMPC
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm   # only for tmpc_segment
+cp .env.example .env                      # add DEEPINFRA_API_KEY, only for the LLM judge
 ```
 
-### 2. Install PyTorch
+## Models and data
 
-Install PyTorch with the CUDA version matching your driver (check with `nvidia-smi`):
+Everything is downloaded from Hugging Face on first use. Llama-3.2 is gated: accept its license on the model page, then
+run `huggingface-cli login`.
+
+| Role | Source | License |
+|---|---|---|
+| LLM | [Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B) (thinking off) | Apache 2.0 |
+| LLM | [meta-llama/Llama-3.2-3B-Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct) | Llama 3.2 |
+| Reward model | [Skywork/Skywork-Reward-V2-Qwen3-0.6B](https://huggingface.co/Skywork/Skywork-Reward-V2-Qwen3-0.6B) | Apache 2.0 |
+| Guideline deduplication | [Qwen/Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) | Apache 2.0 |
+
+| Dataset | Prompts | Used | License |
+|---|---|---|---|
+| [HelpSteer3](https://huggingface.co/datasets/nvidia/HelpSteer3) | validation split, English, General and STEM: 1121 | 64 + 64 | CC BY 4.0 |
+| [UltraFeedback](https://huggingface.co/datasets/HuggingFaceH4/ultrafeedback_binarized) | fixed list in `data/ultrafeedback_split.json`: 300 | first 128 | MIT |
+| [AlpacaEval](https://huggingface.co/datasets/tatsu-lab/alpaca_eval) | all: 805 | first 128 | CC BY-NC 4.0 |
+
+## Usage
 
 ```bash
-# For CUDA 13.0 (Blackwell GPUs, e.g., RTX PRO 6000)
-pip3 install torch torchvision --index-url https://download.pytorch.org/whl/cu130
-
-# For CUDA 12.6
-# pip3 install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+python -m tmpc sweep configs/experiments/smoke.yaml    # quick check on 4 prompts
+python -m tmpc sweep configs/experiments/main.yaml     # all runs of the experiments below
+python -m tmpc report configs/experiments/main.yaml    # reward against Best-of-N
+python -m tmpc.judge configs/experiments/main.yaml     # LLM judge against Best-of-N
+python -m tmpc summarize configs/experiments/main.yaml && python -m tmpc.plot outputs/main.json   # figures
 ```
 
-### 3. Install Python Dependencies
+Runs are stored in `outputs/runs/`. `sweep` skips finished runs and never overwrites a run made with another
+configuration: delete it to run it again.
 
-```bash
-pip install uv
-uv pip install -r requirements.txt
-```
+### Changing the experiment
 
-### 4. Install SpaCy Language Models
+| To change | Edit |
+|---|---|
+| Number of prompts | `limit` in `configs/experiments/main.yaml`; `null` uses every prompt |
+| Datasets, LLMs, methods | the lists in the same file; each name is a file under `configs/` |
+| GPU and its memory share | `runtime.gpu`, `runtime.gpu_memory_utilization` |
+| Sampling | `generation` (temperature, top-p, maximum tokens) |
+| Generations per round | `schedule` in `configs/methods/tmpc.yaml`; `[8, 4, 4, 4, 4]` is 8 initial responses and 4 rounds of 4 |
+| Guidelines per response | `guidelines_per_response` in the same file |
+| Best-of-N budget | `n` in `configs/methods/bon.yaml`; at least the total of `schedule` |
+| Judge budget and sample | `judge.budget`, `judge.sample` |
 
-Install the SpaCy models for your source and target languages:
+To use another Hugging Face LLM or reward model, copy a file in `configs/policies/` or `configs/rewards/` and change
+`model`. A new dataset needs a class registered with `@register` and a file in `configs/datasets/`.
 
-```bash
-python -m spacy download en_core_web_sm   # English
-python -m spacy download zh_core_web_sm   # Chinese
-python -m spacy download ja_core_news_sm  # Japanese
-python -m spacy download de_core_news_sm  # German
-python -m spacy download ru_core_news_sm  # Russian
-python -m spacy download es_core_news_sm  # Spanish
-python -m spacy download ko_core_news_sm  # Korean
-```
+### Adding a baseline
 
-### 5. Setup LASER (Translation Task Only)
+1. Write the method in `tmpc/methods/my_baseline.py` and add it to the import at the end of `tmpc/methods/__init__.py`.
+   See `bon.py` for a method with one round and `tmpc_segment.py` for one with several.
+2. Put its parameters in `configs/methods/my_baseline.yaml`.
+3. Add `my_baseline` to `methods` in `configs/experiments/main.yaml`.
 
-TMPC uses [LASER](https://github.com/facebookresearch/LASER) and [VecAlign](https://github.com/thompsonb/vecalign) for sentence alignment in the translation pipeline. VecAlign is bundled in this repository (`vecalign.py`, `overlap.py`, `dp_utils.py`, `dp_core.pyx`).
+Then run the commands above again. `sweep` only runs the new method, and `report` and the reward figure include it. For
+the LLM judge, set `judge.against` to `my_baseline`.
 
-```bash
-# Clone LASER
-git clone https://github.com/facebookresearch/LASER.git /path/to/LASER
-export LASER="/path/to/LASER"
+## Results
 
-# Install LASER external tools (moses tokenizer, sentencepiece, etc.)
-cd $LASER && bash install_external_tools.sh
+Reward difference from Best-of-N at the same number of generations, with the standard error over prompts:
 
-# Install LASER Python package and its runtime dependencies
-pip install --no-deps fairseq
-pip install hydra-core omegaconf bitarray unicategories
-pip install -e $LASER --no-deps
+| Dataset | LLM | TMPC (24) | TMPC, segment subgoals (24) | TPO (25) |
+|---|---|---|---|---|
+| HelpSteer3 | Qwen3-4B | **+0.50 (0.09)** | −0.06 (0.07) | −0.03 (0.09) |
+| HelpSteer3 | Llama-3.2-3B | **+0.33 (0.07)** | −0.09 (0.08) | −0.48 (0.07) |
+| UltraFeedback | Qwen3-4B | **+0.43 (0.08)** | −0.05 (0.07) | −0.10 (0.09) |
+| UltraFeedback | Llama-3.2-3B | **+0.32 (0.09)** | −0.14 (0.09) | −0.71 (0.09) |
+| AlpacaEval | Qwen3-4B | **+0.60 (0.09)** | +0.13 (0.08) | −0.03 (0.08) |
+| AlpacaEval | Llama-3.2-3B | **+0.62 (0.11)** | −0.41 (0.08) | −0.84 (0.09) |
 
-# Download LASER2 model files
-mkdir -p $LASER/models
-wget -q https://dl.fbaipublicfiles.com/nllb/laser/laser2.pt -O $LASER/models/laser2.pt
-wget -q https://dl.fbaipublicfiles.com/nllb/laser/laser2.spm -O $LASER/models/laser2.spm
-```
+Best-of-N stays below TMPC in all six settings even with 32 generations. Writing the guidelines brings TMPC to
+1.06 to 1.21 times the output tokens of Best-of-N at 24 generations.
 
-Configure the LASER embed script to find the models:
+Llama-3.3-70B-Instruct compares the final responses of TMPC and Best-of-N, both with 24 generations, using the MT-Bench
+`pair-v2` prompt in both orders. TMPC wins 295, ties 379 and loses 94 of 768 comparisons:
 
-```bash
-# Edit $LASER/tasks/embed/embed.sh — set model_dir to:
-model_dir="${LASER}/models"
-```
+![Outcomes of the pairwise LLM judge](assets/main-judge.png)
 
-Add `export LASER="/path/to/LASER"` to your `~/.bashrc` for persistence. The `$LASER` environment variable must be set when running WMT experiments.
+<details>
+<summary>Notes</summary>
 
-### 6. Download Models from HuggingFace
+- TMPC with segment subgoals (`tmpc_segment`) has no personas or threshold, so it is not the configuration of the paper.
+- TPO is our port of the [official implementation](https://github.com/Simplified-Reasoning/TPO). It is not included
+  here because that repository has no license. It can be added as described in [Adding a baseline](#adding-a-baseline).
+- The methods share their first responses with Best-of-N, so TMPC and Best-of-N can return the same response. This counts
+  as a tie.
+- The judge agrees with the human preference on 69.9% of 128 HelpSteer3 pairs (a tie counts as half):
+  `python -m tmpc validate --dataset helpsteer3 --split test --evaluator judges/llama-3.3-70b --sample 128`
 
-TMPC requires one generation model and task-specific reward models:
-
-```bash
-# Generation model (used by all three tasks)
-huggingface-cli download meta-llama/Meta-Llama-3.1-8B-Instruct
-
-# Reward model for HH-RLHF task
-huggingface-cli download rl-bandits-lab/hhrlhf_rm
-
-# Reward model for WMT translation task
-huggingface-cli download rl-bandits-lab/translation_rm
-
-# COMET model for translation evaluation
-huggingface-cli download Unbabel/wmt22-comet-da
-```
-
-> **Note:** Accessing `meta-llama/Meta-Llama-3.1-8B-Instruct` requires accepting the license on HuggingFace and authenticating via `huggingface-cli login`.
-
----
-
-## Experiments
-
-### HH-RLHF: Long-Form Response Generation
-
-**Generate** responses with iterative TMPC refinement:
-
-```bash
-python run_hhrlhf.py \
-    --input_file hhrlhf.csv \
-    --output_folder tmpc_hhrlhf_output \
-    --rm_path rl-bandits-lab/hhrlhf_rm \
-    --max_iterations 3 \
-    --buffer_size 3 \
-    --threshold 4 \
-    --cuda_num 0 \
-    --start 0 \
-    --end 1024
-```
-
-**Evaluate** the generated results (selects the best iteration per prompt):
-
-```bash
-python run_hhrlhf.py \
-    --evaluate \
-    --eval_input_folder tmpc_hhrlhf_output \
-    --eval_it 3 \
-    --eval_range 1024 \
-    --eval_output_file hh_eval_result.csv
-```
-
-### WMT: Document-Level Machine Translation
-
-**Generate** translations with TMPC buffer-based refinement (ensure `$LASER` is set):
-
-```bash
-export LASER="/path/to/LASER"
-python run_wmt.py \
-    --input_file wmt_zh_en.csv \
-    --rm rl-bandits-lab/translation_rm \
-    --src_language Chinese \
-    --task_language English \
-    --threshold 1.0 \
-    --max_iterations 5 \
-    --good_ref_contexts_num 5 \
-    --cuda_num 0
-```
-
-**Merge** iteration results into a single CSV for evaluation:
-
-```bash
-python memory2csv.py \
-    --num 4 \
-    --input_csv wmt_zh_en.csv \
-    --output_csv eval_zh_en.csv \
-    --column_name TMPC
-```
-
-**Evaluate** with SEGALE context-level COMET scoring:
-
-```bash
-python segale_ctx.py \
-    --file eval_zh_en.csv \
-    --target_column TMPC \
-    --save eval_zh_en \
-    --src_language Chinese \
-    --task_language English \
-    --gpu_id 0
-```
-
----
-
-## Running Full Experiments
-
-We provide scripts under `scripts/` that run the full experiments:
-
-```bash
-# HH-RLHF
-bash scripts/run_hhrlhf_full.sh
-
-# WMT zh->en 
-export LASER="/path/to/LASER"
-bash scripts/run_wmt_zh_en.sh
-```
-
-Results are saved to the `results/` directory.
-
----
-
-## VecAlign in the Translation Pipeline
-
-The WMT translation task relies on [VecAlign](https://github.com/thompsonb/vecalign) for **sentence-level alignment** between source and translated texts. This alignment is central to both the generation loop and the evaluation stage.
-
-### Generation (`run_wmt.py`)
-
-At each TMPC iteration the LLM produces multiple translation rollouts for a given document. To score these translations at the sentence level, TMPC needs to know which source sentence corresponds to which translated sentence. The pipeline works as follows:
-
-1. Source text and each translation rollout are segmented into sentences (SpaCy).
-2. Sentences are written to temporary files; `overlap.py` generates n-gram overlaps and `$LASER/tasks/embed/embed.sh` produces LASER sentence embeddings.
-3. `vecalign.py` runs an adaptive-penalty alignment search to find the best source↔translation sentence mapping.
-4. Aligned (source, translation) pairs are sent to the Reward Model for scoring.
-5. High-scoring pairs enter the **subgoal buffer**, enabling Hindsight Subgoal Identification for subsequent iterations.
-
-Temporary files (`*.overlaps`, `*.emb`, `*.txt`) are created inside a `{src}_{tgt}_temp/` folder in the working directory and **automatically deleted** after each document is processed. To inspect intermediate alignment results, comment out the `shutil.rmtree(...)` line at the end of `generate_windows()` in `run_wmt.py`.
-
-### Evaluation (`segale_ctx.py`)
-
-Translation quality is evaluated using the [SEGALE](https://github.com/nvlabs/SEGALE) framework, introduced in *"Extending Automatic Machine Translation Evaluation to Book-Length Documents"* ([Wang et al., EMNLP 2025](https://aclanthology.org/2025.emnlp-main.1645/)). SEGALE extends sentence-level metrics (e.g., COMET) to document-level evaluation by first aligning source, reference, and MT sentences via VecAlign, then scoring aligned sliding windows with context. This provides more robust evaluation than naive sentence-level scoring, especially when over- or under-translation is present.
-
-In our implementation (`segale_ctx.py`), the evaluation pipeline:
-
-1. Aligns source↔reference and source↔MT sentences using VecAlign with adaptive penalty search.
-2. Finds common alignments across both alignment sets.
-3. Constructs sliding windows (window size = 3) from the aligned sentences.
-4. Computes COMET scores (`Unbabel/wmt22-comet-da`) on each window with context.
-5. Aggregates per-document scores into an overall SEGALE<sub>comet</sub> score.
-
-All temporary files in this stage are created in the system `/tmp/` directory using Python's `tempfile` module and are cleaned up automatically.
-
-### Bundled VecAlign Components
-
-The following files are bundled from VecAlign and are used by both `run_wmt.py` and `segale_ctx.py`:
-
-| File | Role |
-|------|------|
-| `vecalign.py` | Main alignment algorithm (dynamic programming with adaptive penalty search) |
-| `overlap.py` | Generates n-gram overlap sequences for embedding |
-| `score.py` | Scoring functions for alignment quality |
-| `dp_utils.py` | Dynamic programming utilities |
-| `dp_core.pyx` | Cython-optimized DP core (compiled at runtime via `pyximport`) |
-
----
-
-## Repository Structure
-
-```
-TMPC/
-├── run_hhrlhf.py           # TMPC for HH-RLHF long-form generation
-├── run_wmt.py              # TMPC for WMT document-level translation
-├── segale_ctx.py           # SEGALE context-level COMET evaluation
-├── memory2csv.py           # Merge translation iteration results to CSV
-├── vecalign.py             # VecAlign sentence alignment
-├── overlap.py              # Overlap generation for VecAlign
-├── score.py                # VecAlign alignment scoring
-├── dp_utils.py             # Dynamic programming utilities for VecAlign
-├── dp_core.pyx             # Cython-optimized DP core for VecAlign
-├── dp_core.*.so            # Compiled Cython module (platform-specific)
-├── requirements.txt        # Python dependencies
-├── hhrlhf.csv              # HH-RLHF dataset
-├── wmt_zh_en.csv           # WMT zh→en translation dataset
-└── scripts/
-    ├── run_hhrlhf_full.sh  # Full HH-RLHF experiment
-    └── run_wmt_zh_en.sh    # Full WMT zh→en experiment
-```
-
----
+</details>
 
 ## Citation
-
-If you find this work useful, please cite:
 
 ```bibtex
 @inproceedings{
@@ -275,3 +158,8 @@ year={2026},
 url={https://openreview.net/forum?id=DsS3xRPSs5}
 }
 ```
+
+## Acknowledgments
+
+The judge prompt comes from [FastChat](https://github.com/lm-sys/FastChat) (Apache 2.0). Generation uses
+[vLLM](https://github.com/vllm-project/vllm). The code is released under the [MIT License](LICENSE).

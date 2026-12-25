@@ -139,6 +139,7 @@ Llama-3.3-70B-Instruct compares the final responses of TMPC and Best-of-N, both 
 - TMPC with segment subgoals (`tmpc_segment`) has no personas or threshold, so it is not the configuration of the paper.
 - TPO is our port of the [official implementation](https://github.com/Simplified-Reasoning/TPO). It is not included
   here because that repository has no license. It can be added as described in [Adding a baseline](#adding-a-baseline).
+  We use its official prompts and default sampling without tuning; its authors report results with much larger LLMs.
 - The methods share their first responses with Best-of-N, so TMPC and Best-of-N can return the same response. This counts
   as a tie.
 - The judge agrees with the human preference on 69.9% of 128 HelpSteer3 pairs (a tie counts as half):

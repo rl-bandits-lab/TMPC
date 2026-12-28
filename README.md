@@ -6,7 +6,7 @@ TMPC aligns a frozen LLM to a reward model at test time, without any training. I
 generated so far (*hindsight subgoal identification*) and conditions new, full responses on them (*subgoal-conditioned
 re-generation*).
 
-> **v2 covers preference alignment.** The translation and HH-RLHF code of the paper is in
+> **v2 covers preference alignment.** The paragraph-level translation and long-form HH-RLHF code of the paper is in
 > [v1.0](https://github.com/rl-bandits-lab/TMPC/tree/v1.0).
 
 ![Best reward so far against the number of generations](assets/main-reward.png)
@@ -19,11 +19,7 @@ re-generation*).
 - **More datasets and models.** HelpSteer3, UltraFeedback and AlpacaEval, with Qwen3-4B and Llama-3.2-3B-Instruct.
 - **A widely used public reward model.** Skywork-Reward-V2 replaces the reward model we trained for v1.
 
-*Why these changes?* v1 depends on fixed rules: personas and a reward threshold, which have to be set again for every
-dataset and reward model, and a buffer capacity. Without the personas and the threshold, keeping the three highest-reward
-responses instead, segment subgoals did not improve consistently over Best-of-N (−0.41 to +0.13 reward). A preference
-reward model also scores the whole response, so a segment has no score of its own. v2 removes these rules: guidelines work
-without personas, and the buffer estimates from the rewards which of them help.
+*Why these changes?* v1 depends on fixed rules: personas and a reward threshold, which have to be set again for every dataset and reward model, and a buffer capacity. Without the personas and the threshold, keeping the three highest-reward responses instead, segment subgoals did not improve consistently over Best-of-N (−0.41 to +0.13 reward). Segments work best with long responses, whereas general-purpose preference alignment datasets include responses of varying lengths. Moreover, a preference reward model scores the whole response, so a segment has no score of its own. v2 removes these rules: guidelines work without personas, and the buffer estimates from the rewards which of them help.
 
 ## Method
 

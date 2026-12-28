@@ -6,7 +6,7 @@ TMPC aligns a frozen LLM to a reward model at test time, without any training. I
 generated so far (*hindsight subgoal identification*) and conditions new, full responses on them (*subgoal-conditioned
 re-generation*).
 
-> **v2 covers preference alignment.** The paragraph-level translation and long-form HH-RLHF code of the paper is in
+> **v2 covers general preference alignment.** The paragraph-level translation and long-form HH-RLHF code of the paper is in
 > [v1.0](https://github.com/rl-bandits-lab/TMPC/tree/v1.0).
 
 ![Best reward so far against the number of generations](assets/main-reward.png)

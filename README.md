@@ -1,4 +1,4 @@
-# TMPC: Test-Time Alignment via Textual Model Predictive Control
+# Test-Time Alignment via Textual Model Predictive Control
 
 [[Paper (ICLR 2026)]](https://openreview.net/forum?id=DsS3xRPSs5) [[arXiv]](https://arxiv.org/abs/2502.20795) [[Project page]](https://rl-bandits-lab.github.io/TMPC/)
 
